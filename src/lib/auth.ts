@@ -1,6 +1,7 @@
 import type { Session } from '@supabase/supabase-js'
 import { useEffect, useState } from 'react'
-import { pullUserData } from './db/pull'
+import { pullUserData, refreshLocalGrounds } from './db/pull'
+import { fillTravelKm } from './home'
 import { flushOutbox } from './db/sync'
 import { supabase } from './supabase/client'
 
@@ -23,6 +24,9 @@ export function useSession(): { session: Session | null; ready: boolean } {
 export async function syncNow(): Promise<{ up: number; down: number }> {
   const up = await flushOutbox()
   const down = await pullUserData()
+  // neue Stadion-Koordinaten übernehmen und fehlende Reisekilometer nachtragen
+  await refreshLocalGrounds()
+  await fillTravelKm()
   return { up, down }
 }
 

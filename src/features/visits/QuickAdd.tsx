@@ -16,6 +16,7 @@ import { FIRST_SEASON } from '../../lib/ranges'
 import { saveVisit } from '../../lib/visits'
 import { findNearbyGrounds, type NearbyGround } from '../grounds/nearby'
 import { MatchTicketHead, RatingInput } from './TrackSheet'
+import { TravelKmEditor, VisitPhotos } from './VisitExtras'
 
 const TODAY = new Date()
 const OLDEST = new Date(1950, 0)
@@ -41,7 +42,7 @@ export default function QuickAdd() {
   const [competition, setCompetition] = useState('')
   const [notes, setNotes] = useState('')
   const [rating, setRating] = useState(0)
-  const [saved, setSaved] = useState<{ newGround: boolean; match: Match; groundName: string } | null>(null)
+  const [saved, setSaved] = useState<{ newGround: boolean; match: Match; groundName: string; visitId: string } | null>(null)
 
   const teamNames = useLiveQuery(async () => {
     const ms = await db.matches.filter((m) => m.source === 'manual').toArray()
@@ -90,7 +91,7 @@ export default function QuickAdd() {
     await db.matches.add(match)
     await enqueue('matches', match.id)
     const r = await saveVisit(match, { notes, rating })
-    setSaved({ newGround: r.newGround, match, groundName: g.name })
+    setSaved({ newGround: r.newGround, match, groundName: g.name, visitId: r.visitId })
   }
 
   if (saved) {
@@ -103,6 +104,10 @@ export default function QuickAdd() {
           </div>
         </div>
         <p className="text-ink-soft">{saved.newGround ? `${saved.groundName} ist jetzt in deinem Stempelheft.` : 'Wieder ein Spiel mehr.'}</p>
+        <div className="flex w-full flex-col gap-3 text-left">
+          <TravelKmEditor visitId={saved.visitId} />
+          <VisitPhotos visitId={saved.visitId} />
+        </div>
         <button className="btn btn-stamp w-full" onClick={() => navigate('/')}>Meine Spiele</button>
       </div>
     )

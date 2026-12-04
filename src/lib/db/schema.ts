@@ -9,6 +9,8 @@ export interface Ground {
   kind: GroundKind
   lat?: number
   lng?: number
+  photoUrl?: string
+  photoCredit?: string
 }
 
 export interface Match {
@@ -34,7 +36,23 @@ export interface Visit {
   groundId?: string
   notes?: string
   rating?: number
+  /** Gefahrene km (hin + zurück), beim Speichern eingefroren */
+  travelKm?: number
+  travelKmManual?: boolean
   createdAt: string
+}
+
+/** Eigenes Foto zu einem Besuch (Datei liegt im Supabase-Storage). */
+export interface Photo {
+  id: string
+  visitId: string
+  path: string
+  createdAt: string
+}
+
+export interface Setting {
+  key: string
+  value: unknown
 }
 
 export interface Favorite {
@@ -56,6 +74,8 @@ export const db = new Dexie('stadion-tracker') as Dexie & {
   matches: EntityTable<Match, 'id'>
   visits: EntityTable<Visit, 'id'>
   favorites: EntityTable<Favorite, 'clubName'>
+  photos: EntityTable<Photo, 'id'>
+  settings: EntityTable<Setting, 'key'>
   outbox: EntityTable<OutboxEntry, 'seq'>
 }
 
@@ -69,6 +89,11 @@ db.version(1).stores({
 db.version(2).stores({
   visits: 'id, matchId, groundId, createdAt',
   favorites: 'clubName',
+})
+
+db.version(3).stores({
+  photos: 'id, visitId',
+  settings: 'key',
 })
 
 export const newId = () => crypto.randomUUID()

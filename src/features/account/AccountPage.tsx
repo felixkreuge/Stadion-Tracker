@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { LogOut, RefreshCw, Star, X } from 'lucide-react'
+import { Crosshair, Home as HomeIcon, LogOut, RefreshCw, Search, Star, X } from 'lucide-react'
 import { useState } from 'react'
 import { Chip } from '../../components/ui/Chip'
 import { PageHeader } from '../../components/ui/PageHeader'
@@ -8,6 +8,8 @@ import { signIn, signUp, syncNow, usernameOf, useSession } from '../../lib/auth'
 import { db } from '../../lib/db/schema'
 import { searchClubs } from '../../lib/db/pull'
 import { toggleFavorite, useFavorites } from '../../lib/favorites'
+import { getPosition } from '../../lib/geo'
+import { geocode, setHome, useHome } from '../../lib/home'
 import { supabase } from '../../lib/supabase/client'
 
 export default function AccountPage() {
@@ -16,7 +18,7 @@ export default function AccountPage() {
 
   return (
     <div className="flex flex-col gap-4 pb-6">
-      <PageHeader kicker="Dauerkarte" title="Konto" />
+      <PageHeader kicker="Dauerkarte" title="Konto" account={false} />
       <div className="px-4">
         {!supabase ? (
           <Ticket className="p-5 text-ink-soft">Lokaler Modus: Alle Daten liegen nur auf diesem Gerät.</Ticket>
@@ -26,6 +28,7 @@ export default function AccountPage() {
           <AuthForm />
         )}
       </div>
+      <HomeEditor />
       <FavoritesEditor />
     </div>
   )
@@ -140,6 +143,56 @@ function FavoritesEditor() {
           ))}
         </ul>
       )}
+    </section>
+  )
+}
+
+function HomeEditor() {
+  const home = useHome()
+  const [editing, setEditing] = useState(false)
+  const [term, setTerm] = useState('')
+  const [hits, setHits] = useState<{ lat: number; lng: number; label: string }[]>([])
+  const [msg, setMsg] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  async function pick(h: { lat: number; lng: number; label: string }) {
+    setBusy(true)
+    await setHome(h)
+    setBusy(false)
+    setEditing(false); setHits([]); setTerm('')
+    setMsg('Heimatort gespeichert – Kilometer aller Besuche neu berechnet.')
+  }
+
+  return (
+    <section className="flex flex-col gap-2 px-4">
+      <h2 className="flex items-center gap-2 text-3xl"><HomeIcon size={22} className="text-pitch" /> Heimatort</h2>
+      <p className="text-sm text-ink-soft">Daraus berechnet die App deine Reisekilometer (Luftlinie × 1,25, hin und zurück). Andere sehen nur Kilometer, nie den Ort.</p>
+      {home && !editing ? (
+        <div className="flex items-center justify-between rounded-xl bg-card px-3 py-2.5">
+          <span className="font-semibold">{home.label || 'Gesetzt'}</span>
+          <button className="btn-ghost text-stamp" onClick={() => setEditing(true)}>Ändern</button>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-2">
+          <button className="btn" disabled={busy} onClick={async () => {
+            setBusy(true)
+            try { const p = await getPosition(); await pick({ ...p, label: 'Mein Zuhause' }) } catch { setMsg('Standort nicht verfügbar – such stattdessen deine Adresse.') }
+            setBusy(false)
+          }}><Crosshair size={18} /> Ich bin gerade zu Hause</button>
+          <form className="relative" onSubmit={async (e) => { e.preventDefault(); setHits(await geocode(term)) }}>
+            <Search size={18} className="absolute top-3 left-3 text-ink-faint" />
+            <input className="input pl-10" placeholder="Ort oder Adresse suchen, Enter" value={term} onChange={(e) => setTerm(e.target.value)} />
+          </form>
+          {hits.length > 0 && (
+            <ul className="divide-y divide-ink/10 rounded-xl bg-card">
+              {hits.map((h) => (
+                <li key={`${h.lat},${h.lng}`}><button className="w-full px-3 py-2.5 text-left" onClick={() => void pick(h)}>{h.label}</button></li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+      {msg && <p className="font-mono text-xs text-ink-soft">{msg}</p>}
     </section>
   )
 }

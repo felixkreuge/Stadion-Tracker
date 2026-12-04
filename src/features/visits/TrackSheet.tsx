@@ -9,6 +9,7 @@ import { Perforation, Ticket } from '../../components/ui/Ticket'
 import { searchGrounds } from '../../lib/db/pull'
 import { db, type Ground, type Match } from '../../lib/db/schema'
 import { saveVisit } from '../../lib/visits'
+import { TravelKmEditor, VisitPhotos } from './VisitExtras'
 
 export function RatingInput({ value, onChange }: { value: number; onChange: (n: number) => void }) {
   return (
@@ -65,7 +66,7 @@ function TrackForm({ match, onClose }: { match: Match; onClose: () => void }) {
   const [hits, setHits] = useState<Ground[]>([])
   const [notes, setNotes] = useState('')
   const [rating, setRating] = useState(0)
-  const [result, setResult] = useState<{ newGround: boolean } | null>(null)
+  const [result, setResult] = useState<{ newGround: boolean; visitId: string } | null>(null)
   const inferred = match.groundInferred && groundId === match.groundId
 
   if (result) {
@@ -80,6 +81,10 @@ function TrackForm({ match, onClose }: { match: Match; onClose: () => void }) {
           </div>
         </div>
         <p className="text-ink-soft">{result.newGround ? `${ground?.name ?? 'Neuer Ground'} ist jetzt in deinem Stempelheft.` : 'Wieder ein Spiel mehr in der Sammlung.'}</p>
+        <div className="flex w-full flex-col gap-3 text-left">
+          <TravelKmEditor visitId={result.visitId} />
+          <VisitPhotos visitId={result.visitId} />
+        </div>
         <div className="flex w-full gap-2">
           <button className="btn flex-1 bg-card text-ink" onClick={onClose}>Weiter suchen</button>
           <button className="btn btn-stamp flex-1" onClick={() => navigate('/')}>Meine Spiele</button>

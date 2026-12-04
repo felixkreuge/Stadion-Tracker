@@ -46,6 +46,7 @@ async function pushEntry(e: OutboxEntry): Promise<void> {
     if (!v) return
     const { error } = await supabase.from('visits').upsert({
       id: v.id, match_id: v.matchId, ground_id: v.groundId ?? null, notes: v.notes ?? null, rating: v.rating ?? null,
+      travel_km: v.travelKm ?? null, travel_km_manual: v.travelKmManual ?? false,
     })
     if (error) throw error
   }

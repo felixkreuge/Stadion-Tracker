@@ -12,6 +12,7 @@ import { db, visitGroundId, type Ground, type Match, type Visit } from '../../li
 import { seasonOf } from '../../lib/season'
 import { deleteVisit } from '../../lib/visits'
 import { MatchTicketHead } from './TrackSheet'
+import { TravelKmEditor, VisitPhotos } from './VisitExtras'
 
 type Row = { visit: Visit; match: Match; ground?: Ground; no: number; firstAtGround: boolean; inferred: boolean; season: string; divider?: boolean }
 
@@ -136,6 +137,8 @@ function VisitDetail({ row, onDone }: { row: Row; onDone: () => void }) {
         <div className="flex gap-1">{[1, 2, 3, 4, 5].map((n) => <Star key={n} size={22} className={n <= row.visit.rating! ? 'fill-gold text-gold' : 'text-ink/20'} />)}</div>
       ) : null}
       {row.visit.notes && <p className="rounded-xl bg-card p-3 whitespace-pre-wrap text-ink-soft">{row.visit.notes}</p>}
+      <TravelKmEditor visitId={row.visit.id} />
+      <VisitPhotos visitId={row.visit.id} />
       {confirm ? (
         <div className="flex gap-2">
           <button className="btn flex-1 bg-card text-ink" onClick={() => setConfirm(false)}>Abbrechen</button>

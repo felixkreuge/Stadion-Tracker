@@ -1,6 +1,17 @@
 import { supabase } from '../supabase/client'
 import { db, type Ground, type GroundKind, type Match } from './schema'
 
+type RemoteGround = {
+  id: string; name: string; city: string | null; kind: GroundKind
+  lat: number | null; lng: number | null; photo_url: string | null; photo_credit: string | null
+}
+const GROUND_COLS = 'id, name, city, kind, lat, lng, photo_url, photo_credit'
+export const toGround = (g: RemoteGround): Ground => ({
+  id: g.id, name: g.name, city: g.city ?? undefined, kind: g.kind,
+  lat: g.lat ?? undefined, lng: g.lng ?? undefined,
+  photoUrl: g.photo_url ?? undefined, photoCredit: g.photo_credit ?? undefined,
+})
+
 type RemoteClub = { name: string; logo_url: string | null } | null
 type RemoteMatch = {
   id: string
@@ -12,28 +23,26 @@ type RemoteMatch = {
   ground_inferred: boolean | null
   source: 'api' | 'manual'
   competitions: { name: string } | null
-  grounds: { id: string; name: string; city: string | null; kind: GroundKind } | null
+  grounds: RemoteGround | null
   home: RemoteClub
   away: RemoteClub
 }
 
 const SELECT =
   'id, kickoff, home_name, away_name, home_goals, away_goals, ground_inferred, source, ' +
-  'competitions(name), grounds(id, name, city, kind), ' +
+  `competitions(name), grounds(${GROUND_COLS}), ` +
   'home:clubs!matches_home_club_id_fkey(name, logo_url), away:clubs!matches_away_club_id_fkey(name, logo_url)'
 
 async function storeGrounds(grounds: Ground[]) {
   for (const g of grounds) {
     const local = await db.grounds.get(g.id)
-    // Koordinaten lokal angelegter Grounds nicht überschreiben
-    await db.grounds.put({ ...g, lat: local?.lat ?? g.lat, lng: local?.lng ?? g.lng })
+    // Lokal erfasste GPS-Koordinaten behalten, bis der Server welche hat
+    await db.grounds.put({ ...g, lat: g.lat ?? local?.lat, lng: g.lng ?? local?.lng })
   }
 }
 
 async function store(rows: RemoteMatch[]): Promise<Match[]> {
-  await storeGrounds(rows.filter((r) => r.grounds).map((r) => ({
-    id: r.grounds!.id, name: r.grounds!.name, city: r.grounds!.city ?? undefined, kind: r.grounds!.kind,
-  })))
+  await storeGrounds(rows.filter((r) => r.grounds).map((r) => toGround(r.grounds!)))
   const matches: Match[] = rows.map((r) => ({
     id: r.id,
     kickoff: r.kickoff,
@@ -119,9 +128,9 @@ export async function searchGrounds(term: string): Promise<Ground[]> {
   if (t.length < 2) return []
   if (supabase && navigator.onLine) {
     const s = t.replace(/[%,()]/g, ' ')
-    const { data } = await supabase.from('grounds').select('id, name, city, kind')
+    const { data } = await supabase.from('grounds').select(GROUND_COLS)
       .or(`name.ilike.%${s}%,city.ilike.%${s}%`).limit(25)
-    const grounds = (data ?? []).map((g) => ({ id: g.id, name: g.name, city: g.city ?? undefined, kind: g.kind as GroundKind }))
+    const grounds = ((data ?? []) as RemoteGround[]).map(toGround)
     await storeGrounds(grounds)
     return grounds
   }
@@ -133,21 +142,57 @@ export async function searchGrounds(term: string): Promise<Ground[]> {
 export async function pullUserData(): Promise<number> {
   if (!supabase || !navigator.onLine) return 0
   const { data, error } = await supabase.from('visits')
-    .select(`id, notes, rating, created_at, ground_id, matches(${SELECT})`).range(0, 9999)
+    .select(`id, notes, rating, created_at, ground_id, travel_km, travel_km_manual, matches(${SELECT})`).range(0, 9999)
   if (error || !data) return 0
-  const rows = data as unknown as Array<{ id: string; notes: string | null; rating: number | null; created_at: string; ground_id: string | null; matches: RemoteMatch }>
+  const rows = data as unknown as Array<{ id: string; notes: string | null; rating: number | null; created_at: string; ground_id: string | null; travel_km: number | null; travel_km_manual: boolean; matches: RemoteMatch }>
   await store(rows.map((r) => r.matches).filter(Boolean))
   const overrideIds = rows.map((r) => r.ground_id).filter((x): x is string => !!x)
   if (overrideIds.length) {
-    const { data: gs } = await supabase.from('grounds').select('id, name, city, kind').in('id', overrideIds)
-    await storeGrounds((gs ?? []).map((g) => ({ id: g.id, name: g.name, city: g.city ?? undefined, kind: g.kind as GroundKind })))
+    const { data: gs } = await supabase.from('grounds').select(GROUND_COLS).in('id', overrideIds)
+    await storeGrounds(((gs ?? []) as RemoteGround[]).map(toGround))
   }
   await db.visits.bulkPut(rows.map((r) => ({
     id: r.id, matchId: r.matches.id, groundId: r.ground_id ?? undefined,
     notes: r.notes ?? undefined, rating: r.rating ?? undefined, createdAt: r.created_at,
+    travelKm: r.travel_km != null ? Number(r.travel_km) : undefined, travelKmManual: r.travel_km_manual,
   })))
+
+  const { data: photos } = await supabase.from('visit_photos').select('id, visit_id, path')
+  if (photos) await db.photos.bulkPut(photos.map((p) => ({ id: p.id, visitId: p.visit_id, path: p.path, createdAt: '' })))
+
+  const { data: prof } = await supabase.from('profiles').select('home_lat, home_lng, home_label').maybeSingle()
+  if (prof?.home_lat != null) await db.settings.put({ key: 'home', value: { lat: prof.home_lat, lng: prof.home_lng, label: prof.home_label ?? '' } })
 
   const { data: favs } = await supabase.from('favorite_clubs').select('club_name, created_at')
   if (favs) await db.favorites.bulkPut(favs.map((f) => ({ clubName: f.club_name, createdAt: f.created_at })))
   return rows.length
+}
+
+/** Lokal bekannte Grounds mit dem Server abgleichen (neue Koordinaten/Fotos aus der Anreicherung). */
+export async function refreshLocalGrounds(): Promise<void> {
+  if (!supabase || !navigator.onLine) return
+  const ids = (await db.grounds.toCollection().primaryKeys()) as string[]
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data } = await supabase.from('grounds').select(GROUND_COLS).in('id', ids.slice(i, i + 200))
+    if (data) await storeGrounds((data as RemoteGround[]).map(toGround))
+  }
+}
+
+/** Alle Grounds mit Koordinaten (für die Karte „was fehlt mir noch?“). */
+export async function allMappedGrounds(): Promise<Ground[]> {
+  if (!supabase || !navigator.onLine) return (await db.grounds.toArray()).filter((g) => g.lat != null)
+  const { data } = await supabase.from('grounds').select(GROUND_COLS).not('lat', 'is', null).range(0, 4999)
+  return ((data ?? []) as RemoteGround[]).map(toGround)
+}
+
+/** Heimstadien je Liga der laufenden Saison. */
+export async function leagueGrounds(): Promise<Map<string, Set<string>>> {
+  const out = new Map<string, Set<string>>()
+  if (!supabase || !navigator.onLine) return out
+  const { data } = await supabase.from('league_grounds').select('competition, ground_id').range(0, 4999)
+  for (const r of data ?? []) {
+    if (!out.has(r.competition)) out.set(r.competition, new Set())
+    out.get(r.competition)!.add(r.ground_id)
+  }
+  return out
 }
