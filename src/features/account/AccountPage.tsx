@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
+import { pullVisits } from '../../lib/db/pull'
 import { flushOutbox } from '../../lib/db/sync'
 import { supabase } from '../../lib/supabase/client'
 
@@ -13,7 +14,7 @@ export default function AccountPage() {
     supabase.auth.getSession().then(({ data }) => setSession(data.session))
     const { data } = supabase.auth.onAuthStateChange((_e, s) => {
       setSession(s)
-      if (s) void flushOutbox()
+      if (s) void flushOutbox().then(() => pullVisits())
     })
     return () => data.subscription.unsubscribe()
   }, [])
@@ -42,7 +43,7 @@ export default function AccountPage() {
       {session ? (
         <div className="card flex flex-col gap-3">
           <p>Angemeldet als {session.user.email}</p>
-          <button className="btn" onClick={() => flushOutbox().then((n) => setMsg(`${n} Änderungen synchronisiert`))}>Jetzt synchronisieren</button>
+          <button className="btn" onClick={async () => { const up = await flushOutbox(); const down = await pullVisits(); setMsg(`${up} Änderungen hochgeladen, ${down} Besuche geladen`) }}>Jetzt synchronisieren</button>
           <button className="text-sm text-neutral-400" onClick={() => supabase!.auth.signOut()}>Abmelden</button>
         </div>
       ) : (

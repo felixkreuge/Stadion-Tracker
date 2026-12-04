@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect } from 'react'
 import { BrowserRouter, NavLink, Route, Routes } from 'react-router-dom'
 import AccountPage from './features/account/AccountPage'
 import StatsPage from './features/stats/StatsPage'
-import QuickAdd from './features/visits/QuickAdd'
+import AddPage from './features/visits/AddPage'
 import VisitList from './features/visits/VisitList'
 import { startAutoSync } from './lib/db/sync'
 
@@ -28,7 +28,7 @@ export default function App() {
           <Routes>
             <Route path="/" element={<VisitList />} />
             <Route path="/grounds" element={<GroundsPage />} />
-            <Route path="/add" element={<QuickAdd />} />
+            <Route path="/add" element={<AddPage />} />
             <Route path="/stats" element={<StatsPage />} />
             <Route path="/account" element={<AccountPage />} />
           </Routes>

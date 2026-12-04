@@ -1,0 +1,124 @@
+// Nächtlicher Import der laufenden Saison aus OpenLigaDB (kostenlos, community-gepflegt).
+//   POST            → aktuelle Saison für alle sync_competitions mit openligadb_shortcut
+//   POST ?season=…  → bestimmte Saison (Startjahr, z.B. 2026 für 2026/27)
+// Aufruf nur mit `Authorization: Bearer <CRON_SECRET>`.
+import { createClient } from 'npm:@supabase/supabase-js@2'
+
+const API = 'https://api.openligadb.de'
+
+type OldbTeam = { teamId: number; teamName: string; teamIconUrl: string | null }
+type OldbMatch = {
+  matchID: number
+  matchDateTimeUTC: string
+  matchIsFinished: boolean
+  team1: OldbTeam
+  team2: OldbTeam
+  location: { locationID: number; locationCity: string | null; locationStadium: string | null } | null
+  matchResults: { resultTypeID: number; pointsTeam1: number; pointsTeam2: number }[]
+  numberOfViewers: number | null
+}
+
+/** Vereinsnamen vergleichbar machen: "1. FC Köln" ≈ "FC Koeln" ≈ "Koln", "FC Schalke 04" ≈ "Schalke 04". */
+export function nameKey(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/ß/g, 'ss')
+    .normalize('NFD').replace(/[̀-ͯ]/g, '') // Köln → koln
+    .replace(/ae/g, 'a').replace(/oe/g, 'o').replace(/ue/g, 'u') // Koeln → koln
+    .replace(/[^a-z0-9 ]+/g, ' ')
+    .split(/\s+/)
+    .filter((t) => t && !/^\d+$/.test(t) && !['fc', 'sv', 'sc', 'tsg', 'vfl', 'vfb', 'bv', 'fsv', 'tsv', 'ev', 'e', 'v', 'de'].includes(t))
+    .join(' ')
+}
+
+const seasonFor = (d: Date) => (d.getUTCMonth() >= 6 ? d.getUTCFullYear() : d.getUTCFullYear() - 1)
+const finalScore = (m: OldbMatch) => m.matchResults.find((r) => r.resultTypeID === 2) ?? null
+
+Deno.serve(async (req) => {
+  if (req.headers.get('Authorization') !== `Bearer ${Deno.env.get('CRON_SECRET')}`) return new Response('forbidden', { status: 403 })
+  const url = new URL(req.url)
+  const season = Number(url.searchParams.get('season') ?? seasonFor(new Date()))
+
+  try {
+    const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
+    const { data: comps, error: compErr } = await db.from('sync_competitions')
+      .select('*').eq('enabled', true).not('openligadb_shortcut', 'is', null)
+    if (compErr) throw compErr
+
+    // Heim-Grounds bekannter Vereine (aus API-Football-Daten) für den Stadion-Fallback
+    const { data: homes, error: homeErr } = await db.from('club_home_grounds').select('home_name, ground_id').range(0, 9999)
+    if (homeErr) throw homeErr
+    const homeByKey = new Map<string, string>()
+    for (const h of homes ?? []) homeByKey.set(nameKey(h.home_name), h.ground_id)
+    const homeGroundFor = (team: string): string | null => {
+      const k = nameKey(team)
+      if (homeByKey.has(k)) return homeByKey.get(k)!
+      // Teilstring-Treffer nur zwischen gleichen Mannschaftsebenen (Zweitvertretungen spielen oft woanders)
+      const reserve = (x: string) => /\b(ii|u23|u21|u19)\b/.test(x)
+      const candidates = [...homeByKey.keys()].filter((h) => (h.includes(k) || k.includes(h)) && reserve(h) === reserve(k))
+      return candidates.length === 1 ? homeByKey.get(candidates[0])! : null
+    }
+
+    const summary: Record<string, string | number> = {}
+    for (const c of comps ?? []) {
+      const res = await fetch(`${API}/getmatchdata/${c.openligadb_shortcut}/${season}`)
+      if (!res.ok) { summary[c.name] = `OpenLigaDB ${res.status}`; continue }
+      const matches = (await res.json()) as OldbMatch[]
+      if (matches.length === 0) { summary[c.name] = 0; continue }
+
+      const { data: comp } = await db.from('competitions')
+        .upsert({ api_id: c.api_league_id, name: c.name, country: 'DE', level: c.level, kind: c.kind, season }, { onConflict: 'api_id' })
+        .select('id').single()
+
+      // Vereine
+      const teams = new Map<number, { oldb_id: number; name: string; logo_url: string | null }>()
+      matches.forEach((m) => [m.team1, m.team2].forEach((t) => teams.set(t.teamId, { oldb_id: t.teamId, name: t.teamName, logo_url: t.teamIconUrl })))
+      const { data: clubRows, error: clubErr } = await db.from('clubs').upsert([...teams.values()], { onConflict: 'oldb_id' }).select('id, oldb_id')
+      if (clubErr) throw clubErr
+      const clubId = new Map((clubRows ?? []).map((r) => [r.oldb_id as number, r.id as string]))
+
+      // Stadien, die OpenLigaDB selbst kennt (nur wenn kein bekannter Heim-Ground existiert)
+      const locations = new Map<number, { oldb_location_id: number; name: string; city: string | null; kind: string }>()
+      matches.forEach((m) => {
+        const l = m.location
+        if (l?.locationStadium && !homeGroundFor(m.team1.teamName)) {
+          locations.set(l.locationID, { oldb_location_id: l.locationID, name: l.locationStadium.trim(), city: l.locationCity?.trim() || null, kind: 'stadium' })
+        }
+      })
+      const { data: locRows, error: locErr } = locations.size
+        ? await db.from('grounds').upsert([...locations.values()], { onConflict: 'oldb_location_id' }).select('id, oldb_location_id')
+        : { data: [], error: null }
+      if (locErr) throw locErr
+      const locGround = new Map((locRows ?? []).map((r) => [r.oldb_location_id as number, r.id as string]))
+
+      let withGround = 0
+      const rows = matches.map((m) => {
+        const score = finalScore(m)
+        const ground = homeGroundFor(m.team1.teamName) ?? (m.location ? locGround.get(m.location.locationID) ?? null : null)
+        if (ground) withGround++
+        return {
+          oldb_id: m.matchID,
+          kickoff: m.matchDateTimeUTC,
+          home_name: m.team1.teamName,
+          away_name: m.team2.teamName,
+          home_club_id: clubId.get(m.team1.teamId) ?? null,
+          away_club_id: clubId.get(m.team2.teamId) ?? null,
+          home_goals: m.matchIsFinished && score ? score.pointsTeam1 : null,
+          away_goals: m.matchIsFinished && score ? score.pointsTeam2 : null,
+          ground_id: ground,
+          competition_id: comp?.id ?? null,
+          source: 'api',
+        }
+      })
+      for (let i = 0; i < rows.length; i += 500) {
+        const { error } = await db.from('matches').upsert(rows.slice(i, i + 500), { onConflict: 'oldb_id' })
+        if (error) throw error
+      }
+      summary[c.name] = `${rows.length} Spiele, ${withGround} mit Ground`
+    }
+
+    return Response.json({ season, summary })
+  } catch (e) {
+    return new Response((e as Error).message, { status: 500 })
+  }
+})

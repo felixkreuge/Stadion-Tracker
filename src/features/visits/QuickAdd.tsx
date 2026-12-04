@@ -94,8 +94,7 @@ export default function QuickAdd() {
   const canSave = groundReady && home.trim() && away.trim() && date
 
   return (
-    <div className="flex flex-col gap-4 p-4">
-      <h1 className="text-xl font-bold">Amateurspiel erfassen</h1>
+    <div className="flex flex-col gap-4">
 
       <section className="card flex flex-col gap-3">
         <h2 className="font-semibold">1 · Ground</h2>
