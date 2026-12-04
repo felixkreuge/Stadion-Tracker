@@ -1,7 +1,7 @@
 // Nächtlicher Import der laufenden Saison aus OpenLigaDB (kostenlos, community-gepflegt).
 //   POST            → aktuelle Saison für alle sync_competitions mit openligadb_shortcut
 //   POST ?season=…  → bestimmte Saison (Startjahr, z.B. 2026 für 2026/27)
-// Aufruf nur mit `Authorization: Bearer <CRON_SECRET>`.
+// Aufruf über `select public.invoke_import('<name>', '?param=…')` (Geheimnis liegt im Vault).
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 const API = 'https://api.openligadb.de'
@@ -23,7 +23,7 @@ export function nameKey(name: string): string {
   return name
     .toLowerCase()
     .replace(/ß/g, 'ss')
-    .normalize('NFD').replace(/[̀-ͯ]/g, '') // Köln → koln
+    .normalize('NFD').replace(/\p{Diacritic}/gu, '') // Köln → koln
     .replace(/ae/g, 'a').replace(/oe/g, 'o').replace(/ue/g, 'u') // Koeln → koln
     .replace(/[^a-z0-9 ]+/g, ' ')
     .split(/\s+/)
@@ -35,7 +35,10 @@ const seasonFor = (d: Date) => (d.getUTCMonth() >= 6 ? d.getUTCFullYear() : d.ge
 const finalScore = (m: OldbMatch) => m.matchResults.find((r) => r.resultTypeID === 2) ?? null
 
 Deno.serve(async (req) => {
-  if (req.headers.get('Authorization') !== `Bearer ${Deno.env.get('CRON_SECRET')}`) return new Response('forbidden', { status: 403 })
+  const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer /, '')
+  const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
+  const { data: allowed } = await admin.rpc('check_cron_secret', { token })
+  if (allowed !== true) return new Response('forbidden', { status: 403 })
   const url = new URL(req.url)
   const season = Number(url.searchParams.get('season') ?? seasonFor(new Date()))
 

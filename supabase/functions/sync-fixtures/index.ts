@@ -2,7 +2,7 @@
 //   POST                      → Spiele der letzten 7 und nächsten 14 Tage für alle aktiven sync_competitions
 //   POST ?from=…&to=…         → beliebiger Zeitraum (Backfill), max. eine Saison pro Aufruf
 //   GET  ?discover=1          → listet deutsche Ligen inkl. IDs (zum Nachtragen der Regionalligen)
-// Secret: API_FOOTBALL_KEY. Aufruf nur mit `Authorization: Bearer <CRON_SECRET>`.
+// Secret: API_FOOTBALL_KEY. Aufruf über `select public.invoke_import('<name>', '?param=…')` (Geheimnis liegt im Vault).
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 const API = 'https://v3.football.api-sports.io'
@@ -34,7 +34,10 @@ const seasonFor = (d: Date) => (d.getUTCMonth() >= 6 ? d.getUTCFullYear() : d.ge
 
 Deno.serve(async (req) => {
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
-  if (req.headers.get('Authorization') !== `Bearer ${Deno.env.get('CRON_SECRET')}`) return new Response('forbidden', { status: 403 })
+  const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer /, '')
+  const admin = createClient(Deno.env.get('SUPABASE_URL')!, serviceKey)
+  const { data: allowed } = await admin.rpc('check_cron_secret', { token })
+  if (allowed !== true) return new Response('forbidden', { status: 403 })
   const url = new URL(req.url)
 
   try {

@@ -33,7 +33,7 @@ export default function AccountPage() {
   }
 
   async function sendLink() {
-    const { error } = await supabase!.auth.signInWithOtp({ email, options: { emailRedirectTo: window.location.origin } })
+    const { error } = await supabase!.auth.signInWithOtp({ email, options: { emailRedirectTo: window.location.origin + import.meta.env.BASE_URL } })
     setMsg(error ? error.message : 'Login-Link ist unterwegs – schau in dein Postfach.')
   }
 

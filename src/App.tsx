@@ -21,7 +21,7 @@ export default function App() {
   useEffect(() => startAutoSync(), [])
 
   return (
-    <BrowserRouter>
+    <BrowserRouter basename={import.meta.env.BASE_URL}>
       <div className="mx-auto flex h-full max-w-xl flex-col">
         <main className="flex-1 overflow-y-auto pb-4">
           <Suspense fallback={<p className="p-4 text-neutral-400">Lade …</p>}>

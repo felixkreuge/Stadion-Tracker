@@ -1,5 +1,5 @@
 // Importiert Fußballplätze und Stadien aus OpenStreetMap (Overpass API) für eine Bounding Box.
-// Aufruf: POST { "bbox": [south, west, north, east] }  – nur mit `Authorization: Bearer <CRON_SECRET>`.
+// Aufruf: POST { "bbox": [south, west, north, east] }  – Aufruf über `select public.invoke_import('osm-ground-import')`.
 // Daten © OpenStreetMap-Mitwirkende, ODbL – Attribution in der App anzeigen.
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
@@ -16,7 +16,10 @@ type OsmElement = {
 
 Deno.serve(async (req) => {
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
-  if (req.headers.get('Authorization') !== `Bearer ${Deno.env.get('CRON_SECRET')}`) return new Response('forbidden', { status: 403 })
+  const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer /, '')
+  const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
+  const { data: allowed } = await admin.rpc('check_cron_secret', { token })
+  if (allowed !== true) return new Response('forbidden', { status: 403 })
 
   const { bbox } = (await req.json()) as { bbox: [number, number, number, number] }
   if (!Array.isArray(bbox) || bbox.length !== 4) return new Response('bbox fehlt', { status: 400 })
