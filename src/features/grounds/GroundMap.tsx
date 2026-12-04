@@ -1,10 +1,15 @@
 import * as maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
+// MapLibre 6 sucht seinen Worker neben dem eigenen Modul – im Vite-Build liegt er dort nicht.
+// Daher die Worker-Datei ausdrücklich als Asset einbinden (ohne Worker: keine Kacheln, keine Pins).
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import { useEffect, useRef } from 'react'
 import type * as GeoJSON from 'geojson'
 import type { Ground } from '../../lib/db/schema'
 
 export type MapGround = Ground & { visited: boolean; visits?: number }
+
+maplibregl.setWorkerUrl(workerUrl)
 
 const STYLE = 'https://tiles.openfreemap.org/styles/positron'
 const STAMP = '#c0392b'
