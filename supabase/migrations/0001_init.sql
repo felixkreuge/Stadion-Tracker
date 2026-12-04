@@ -1,7 +1,7 @@
 -- Stadion-Tracker: Grundschema
 -- Trennung Ground ≠ Verein ≠ Spiel ≠ Besuch
 
-create extension if not exists postgis;
+create extension if not exists postgis with schema extensions;
 
 -- ---------------------------------------------------------------- Stammdaten
 create table public.grounds (

@@ -2,7 +2,7 @@
 //   POST                      → Spiele der letzten 7 und nächsten 14 Tage für alle aktiven sync_competitions
 //   POST ?from=…&to=…         → beliebiger Zeitraum (Backfill), max. eine Saison pro Aufruf
 //   GET  ?discover=1          → listet deutsche Ligen inkl. IDs (zum Nachtragen der Regionalligen)
-// Secret: API_FOOTBALL_KEY. Aufruf nur mit service_role-Key (pg_cron oder Admin).
+// Secret: API_FOOTBALL_KEY. Aufruf nur mit `Authorization: Bearer <CRON_SECRET>`.
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 const API = 'https://v3.football.api-sports.io'
@@ -24,13 +24,17 @@ async function api<T>(path: string, params: Record<string, string | number>): Pr
   return body.response as T[]
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+/** Free-Tarif: max. 10 Abfragen/Minute → Pause zwischen den Ligen. */
+const PAUSE_MS = Number(Deno.env.get('API_FOOTBALL_PAUSE_MS') ?? 6500)
+
 const isoDate = (d: Date) => d.toISOString().slice(0, 10)
 /** Saison-Startjahr (Juli–Juni), wie API-Football es erwartet. */
 const seasonFor = (d: Date) => (d.getUTCMonth() >= 6 ? d.getUTCFullYear() : d.getUTCFullYear() - 1)
 
 Deno.serve(async (req) => {
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
-  if (req.headers.get('Authorization') !== `Bearer ${serviceKey}`) return new Response('forbidden', { status: 403 })
+  if (req.headers.get('Authorization') !== `Bearer ${Deno.env.get('CRON_SECRET')}`) return new Response('forbidden', { status: 403 })
   const url = new URL(req.url)
 
   try {
@@ -49,7 +53,8 @@ Deno.serve(async (req) => {
     if (compErr) throw compErr
 
     const summary: Record<string, number | string> = {}
-    for (const c of comps ?? []) {
+    for (const [i, c] of (comps ?? []).entries()) {
+      if (i > 0) await sleep(PAUSE_MS)
       let fixtures: ApiFixture[]
       try {
         fixtures = await api<ApiFixture>('/fixtures', { league: c.api_league_id, season, from, to })
