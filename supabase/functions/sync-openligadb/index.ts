@@ -56,9 +56,13 @@ Deno.serve(async (req) => {
     const homeGroundFor = (team: string): string | null => {
       const k = nameKey(team)
       if (homeByKey.has(k)) return homeByKey.get(k)!
-      // Teilstring-Treffer nur zwischen gleichen Mannschaftsebenen (Zweitvertretungen spielen oft woanders)
+      // Teiltreffer nur, wenn der kürzere Name aus ≥2 Wörtern besteht ("koln" darf nicht "fortuna koln" treffen)
+      // und beide gleiche Mannschaftsebene sind (Zweitvertretungen spielen oft woanders)
       const reserve = (x: string) => /\b(ii|u23|u21|u19)\b/.test(x)
-      const candidates = [...homeByKey.keys()].filter((h) => (h.includes(k) || k.includes(h)) && reserve(h) === reserve(k))
+      const words = (x: string) => x.split(' ').length
+      const candidates = [...homeByKey.keys()].filter((h) =>
+        reserve(h) === reserve(k) &&
+        ((h.includes(k) && words(k) >= 2) || (k.includes(h) && words(h) >= 2)))
       return candidates.length === 1 ? homeByKey.get(candidates[0])! : null
     }
 
