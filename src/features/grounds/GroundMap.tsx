@@ -125,5 +125,5 @@ export function GroundMap({ grounds, onOpen, home, className = 'h-[60dvh]', fit 
     })
   }, [grounds, home, fit])
 
-  return <div ref={el} className={`ticket w-full overflow-hidden ${className}`} style={{ ['--notch' as string]: '0px' }} />
+  return <div ref={el} className={`relative w-full overflow-hidden rounded-2xl bg-carton shadow-ticket ${className}`} />
 }
