@@ -76,7 +76,8 @@ Deno.serve(async (req) => {
     for (const c of comps) {
       const res = await fetch(`${API}/getmatchdata/${c.openligadb_shortcut}/${season}`)
       if (!res.ok) { summary[c.name] = `OpenLigaDB ${res.status}`; continue }
-      const matches = (await res.json()) as OldbMatch[]
+      // Spiele ohne Teamnamen (z. B. noch offene Pokal-Paarungen) überspringen
+      const matches = ((await res.json()) as OldbMatch[]).filter((m) => m.team1?.teamName?.trim() && m.team2?.teamName?.trim())
       if (matches.length === 0) { summary[c.name] = 0; continue }
 
       const { data: comp } = await db.from('competitions')

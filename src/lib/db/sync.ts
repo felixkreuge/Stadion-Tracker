@@ -8,6 +8,15 @@ export async function enqueue(table: OutboxEntry['table'], rowId: string, op: Ou
 async function pushEntry(e: OutboxEntry): Promise<void> {
   if (!supabase) throw new Error('Supabase nicht konfiguriert')
 
+  if (e.table === 'favorite_clubs') {
+    const fav = e.op === 'upsert' ? await db.favorites.get(e.rowId) : undefined
+    const { error } = fav
+      ? await supabase.from('favorite_clubs').upsert({ club_name: fav.clubName }, { onConflict: 'user_id,club_name', ignoreDuplicates: true })
+      : await supabase.from('favorite_clubs').delete().eq('club_name', e.rowId)
+    if (error) throw error
+    return
+  }
+
   if (e.op === 'delete') {
     const { error } = await supabase.from(e.table).delete().eq('id', e.rowId)
     if (error) throw error
@@ -36,7 +45,7 @@ async function pushEntry(e: OutboxEntry): Promise<void> {
     const v = await db.visits.get(e.rowId)
     if (!v) return
     const { error } = await supabase.from('visits').upsert({
-      id: v.id, match_id: v.matchId, notes: v.notes ?? null, rating: v.rating ?? null,
+      id: v.id, match_id: v.matchId, ground_id: v.groundId ?? null, notes: v.notes ?? null, rating: v.rating ?? null,
     })
     if (error) throw error
   }

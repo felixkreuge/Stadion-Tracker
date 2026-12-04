@@ -1,58 +1,145 @@
-import { useEffect, useState } from 'react'
-import type { Session } from '@supabase/supabase-js'
-import { pullVisits } from '../../lib/db/pull'
-import { flushOutbox } from '../../lib/db/sync'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { LogOut, RefreshCw, Star, X } from 'lucide-react'
+import { useState } from 'react'
+import { Chip } from '../../components/ui/Chip'
+import { PageHeader } from '../../components/ui/PageHeader'
+import { Perforation, Ticket } from '../../components/ui/Ticket'
+import { signIn, signUp, syncNow, usernameOf, useSession } from '../../lib/auth'
+import { db } from '../../lib/db/schema'
+import { searchClubs } from '../../lib/db/pull'
+import { toggleFavorite, useFavorites } from '../../lib/favorites'
 import { supabase } from '../../lib/supabase/client'
 
 export default function AccountPage() {
-  const [session, setSession] = useState<Session | null>(null)
-  const [email, setEmail] = useState('')
-  const [msg, setMsg] = useState<string | null>(null)
+  const { session, ready } = useSession()
+  const name = usernameOf(session)
 
-  useEffect(() => {
-    if (!supabase) return
-    supabase.auth.getSession().then(({ data }) => setSession(data.session))
-    const { data } = supabase.auth.onAuthStateChange((_e, s) => {
-      setSession(s)
-      if (s) void flushOutbox().then(() => pullVisits())
-    })
-    return () => data.subscription.unsubscribe()
-  }, [])
-
-  if (!supabase) {
-    return (
-      <div className="p-4">
-        <h1 className="mb-2 text-xl font-bold">Konto</h1>
-        <p className="card text-neutral-400">
-          Lokaler Modus: Alle Daten liegen nur auf diesem Gerät. Für Sync zwischen Geräten
-          <code className="mx-1">VITE_SUPABASE_URL</code> und <code className="mx-1">VITE_SUPABASE_PUBLISHABLE_KEY</code> in
-          <code className="mx-1">.env.local</code> setzen.
-        </p>
+  return (
+    <div className="flex flex-col gap-4 pb-6">
+      <PageHeader kicker="Dauerkarte" title="Konto" />
+      <div className="px-4">
+        {!supabase ? (
+          <Ticket className="p-5 text-ink-soft">Lokaler Modus: Alle Daten liegen nur auf diesem Gerät.</Ticket>
+        ) : !ready ? null : session ? (
+          <SeasonTicket name={name ?? '?'} />
+        ) : (
+          <AuthForm />
+        )}
       </div>
-    )
-  }
+      <FavoritesEditor />
+    </div>
+  )
+}
 
-  async function sendLink() {
-    const { error } = await supabase!.auth.signInWithOtp({ email, options: { emailRedirectTo: window.location.origin + import.meta.env.BASE_URL } })
-    setMsg(error ? error.message : 'Login-Link ist unterwegs – schau in dein Postfach.')
+function SeasonTicket({ name }: { name: string }) {
+  const [msg, setMsg] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const stats = useLiveQuery(async () => ({ visits: await db.visits.count(), pending: await db.outbox.count() }), [])
+  return (
+    <Ticket className="overflow-hidden" notch="64%">
+      <div className="bg-pitch px-5 pt-4 pb-5 text-paper">
+        <div className="font-mono text-[11px] tracking-[0.2em] uppercase opacity-80">Groundhopper-Ausweis</div>
+        <div className="mt-1 font-display text-5xl leading-none">{name}</div>
+        <div className="mt-2 font-mono text-xs opacity-80">{stats?.visits ?? 0} Spiele · {stats?.pending ? `${stats.pending} warten auf Sync` : 'alles synchron'}</div>
+      </div>
+      <Perforation className="my-0" />
+      <div className="flex flex-col gap-2 p-4">
+        <button className="btn" disabled={busy} onClick={async () => {
+          setBusy(true)
+          const r = await syncNow()
+          setBusy(false)
+          setMsg(`${r.up} hochgeladen · ${r.down} Spiele geladen`)
+        }}>
+          <RefreshCw size={18} className={busy ? 'animate-spin' : ''} /> Jetzt synchronisieren
+        </button>
+        {msg && <p className="text-center font-mono text-xs text-ink-soft">{msg}</p>}
+        <button className="btn-ghost self-center" onClick={() => supabase!.auth.signOut()}><LogOut size={16} /> Abmelden</button>
+      </div>
+    </Ticket>
+  )
+}
+
+function AuthForm() {
+  const [mode, setMode] = useState<'login' | 'signup'>('login')
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setError(null)
+    const err = mode === 'login' ? await signIn(username, password) : await signUp(username, password)
+    setBusy(false)
+    if (err) setError(err)
   }
 
   return (
-    <div className="flex flex-col gap-3 p-4">
-      <h1 className="text-xl font-bold">Konto</h1>
-      {session ? (
-        <div className="card flex flex-col gap-3">
-          <p>Angemeldet als {session.user.email}</p>
-          <button className="btn" onClick={async () => { const up = await flushOutbox(); const down = await pullVisits(); setMsg(`${up} Änderungen hochgeladen, ${down} Besuche geladen`) }}>Jetzt synchronisieren</button>
-          <button className="text-sm text-neutral-400" onClick={() => supabase!.auth.signOut()}>Abmelden</button>
-        </div>
-      ) : (
-        <div className="card flex flex-col gap-3">
-          <input className="input" type="email" placeholder="E-Mail" value={email} onChange={(e) => setEmail(e.target.value)} />
-          <button className="btn" disabled={!email.includes('@')} onClick={sendLink}>Login-Link senden</button>
-        </div>
+    <Ticket className="p-5">
+      <div className="mb-4 grid grid-cols-2 gap-1 rounded-xl bg-carton p-1">
+        {(['login', 'signup'] as const).map((m) => (
+          <button key={m} type="button" onClick={() => { setMode(m); setError(null) }}
+            className={`rounded-lg py-2 font-display text-xl tracking-wider ${mode === m ? 'bg-card text-ink shadow-ticket' : 'text-ink-soft'}`}>
+            {m === 'login' ? 'Anmelden' : 'Registrieren'}
+          </button>
+        ))}
+      </div>
+      <form className="flex flex-col gap-3" onSubmit={submit}>
+        <label className="flex flex-col gap-1">
+          <span className="label">Benutzername</span>
+          <input className="input" autoCapitalize="none" autoCorrect="off" autoComplete="username" value={username}
+            onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/\s/g, ''))} />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="label">Passwort</span>
+          <input className="input" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={password}
+            onChange={(e) => setPassword(e.target.value)} />
+        </label>
+        {mode === 'signup' && (
+          <p className="text-xs text-ink-soft">Ohne E-Mail – merk dir dein Passwort gut, es lässt sich nicht zurücksetzen.</p>
+        )}
+        {error && <p className="rounded-lg bg-stamp/10 px-3 py-2 text-sm font-medium text-stamp-dark">{error}</p>}
+        <button className="btn btn-stamp mt-1" disabled={busy || username.length < 3 || password.length < (mode === 'signup' ? 8 : 1)}>
+          {busy ? '…' : mode === 'login' ? 'Anmelden' : 'Konto anlegen'}
+        </button>
+      </form>
+    </Ticket>
+  )
+}
+
+function FavoritesEditor() {
+  const favs = useFavorites()
+  const [term, setTerm] = useState('')
+  const [hits, setHits] = useState<string[]>([])
+
+  async function search(t: string) {
+    setTerm(t)
+    setHits(t.trim().length >= 2 ? await searchClubs(t) : [])
+  }
+
+  return (
+    <section className="flex flex-col gap-2 px-4">
+      <h2 className="flex items-center gap-2 text-3xl"><Star size={22} className="fill-gold text-gold" /> Lieblingsvereine</h2>
+      <div className="flex flex-wrap gap-2">
+        {[...favs].sort().map((f) => (
+          <Chip key={f} active onClick={() => toggleFavorite(f)}>{f} <X size={14} /></Chip>
+        ))}
+        {favs.size === 0 && <p className="text-sm text-ink-soft">Noch keine. Favoriten kannst du in der Spielsuche oder hier markieren.</p>}
+      </div>
+      <input className="input" placeholder="Verein suchen …" value={term} onChange={(e) => void search(e.target.value)} />
+      {hits.length > 0 && (
+        <ul className="divide-y divide-ink/10 rounded-xl bg-card">
+          {hits.map((h) => (
+            <li key={h}>
+              <button className="flex w-full items-center justify-between px-3 py-2.5 text-left" onClick={() => toggleFavorite(h)}>
+                {h}
+                <Star size={18} className={favs.has(h) ? 'fill-gold text-gold' : 'text-ink-faint'} />
+              </button>
+            </li>
+          ))}
+        </ul>
       )}
-      {msg && <p className="text-sm text-neutral-400">{msg}</p>}
-    </div>
+    </section>
   )
 }

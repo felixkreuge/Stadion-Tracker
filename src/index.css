@@ -1,4 +1,30 @@
 @import "tailwindcss";
+@import "react-day-picker/style.css";
+@import "@fontsource/bebas-neue";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/600.css";
+@import "@fontsource-variable/inter";
+
+/* ---------- Ticket-Retro Design-Tokens ---------- */
+@theme {
+  --color-paper: #f3ead7;
+  --color-card: #fbf6ea;
+  --color-carton: #e8dcc0;
+  --color-ink: #1f1b16;
+  --color-ink-soft: #5b5246;
+  --color-ink-faint: #9a8f7d;
+  --color-stamp: #c0392b;
+  --color-stamp-dark: #962d22;
+  --color-pitch: #2f6b3a;
+  --color-pitch-light: #dfe9d3;
+  --color-gold: #d4a017;
+
+  --font-display: "Bebas Neue", "Oswald", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --font-sans: "Inter Variable", system-ui, sans-serif;
+
+  --shadow-ticket: 0 1px 0 rgba(31, 27, 22, 0.06), 0 6px 18px -8px rgba(31, 27, 22, 0.35);
+}
 
 html,
 body,
@@ -7,17 +33,131 @@ body,
 }
 
 body {
-  @apply bg-neutral-950 text-neutral-100 antialiased;
+  @apply bg-paper font-sans text-ink antialiased;
+  /* dezente Papierstruktur */
+  background-image:
+    radial-gradient(rgba(31, 27, 22, 0.035) 1px, transparent 1px),
+    radial-gradient(rgba(31, 27, 22, 0.025) 1px, transparent 1px);
+  background-size: 7px 7px, 13px 13px;
+  background-position: 0 0, 3px 5px;
+  -webkit-tap-highlight-color: transparent;
 }
 
+h1,
+h2,
+h3 {
+  @apply font-display tracking-wide;
+}
+
+@layer components {
+/* ---------- Basis-Bausteine ---------- */
 .input {
-  @apply w-full rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-base outline-none focus:border-green-600;
+  @apply w-full rounded-xl border-2 border-ink/15 bg-card px-3 py-2.5 text-base text-ink outline-none transition placeholder:text-ink-faint focus:border-pitch;
 }
 
 .btn {
-  @apply rounded-lg bg-green-700 px-4 py-2 font-semibold text-white active:bg-green-800 disabled:opacity-50;
+  @apply inline-flex items-center justify-center gap-2 rounded-xl bg-ink px-4 py-3 font-display text-xl tracking-wider text-paper shadow-ticket transition active:translate-y-px active:bg-ink/85 disabled:opacity-40;
 }
 
-.card {
-  @apply rounded-xl border border-neutral-800 bg-neutral-900 p-3;
+.btn-stamp {
+  @apply bg-stamp active:bg-stamp-dark;
+}
+
+.btn-ghost {
+  @apply inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-sm font-medium text-ink-soft active:bg-ink/5;
+}
+
+.label {
+  @apply font-mono text-[11px] uppercase tracking-[0.18em] text-ink-faint;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* ---------- Ticket: gestanzte Ränder + Perforation ---------- */
+.ticket {
+  @apply relative rounded-2xl bg-card shadow-ticket;
+  --notch: 11px;
+  --notch-pos: 50%;
+  -webkit-mask:
+    radial-gradient(circle var(--notch) at 0 var(--notch-pos), transparent 98%, #000) left / 51% 100% no-repeat,
+    radial-gradient(circle var(--notch) at 100% var(--notch-pos), transparent 98%, #000) right / 51% 100% no-repeat;
+  mask:
+    radial-gradient(circle var(--notch) at 0 var(--notch-pos), transparent 98%, #000) left / 51% 100% no-repeat,
+    radial-gradient(circle var(--notch) at 100% var(--notch-pos), transparent 98%, #000) right / 51% 100% no-repeat;
+}
+
+.perforation {
+  background-image: linear-gradient(to right, rgba(31, 27, 22, 0.25) 50%, transparent 0);
+  background-size: 10px 1.5px;
+  background-repeat: repeat-x;
+  height: 1.5px;
+}
+
+.perforation-v {
+  background-image: linear-gradient(to bottom, rgba(31, 27, 22, 0.25) 50%, transparent 0);
+  background-size: 1.5px 8px;
+  background-repeat: repeat-y;
+  width: 1.5px;
+}
+
+/* ---------- Stempel ---------- */
+.stamp {
+  @apply inline-flex flex-col items-center justify-center rounded-lg border-[3px] border-stamp px-3 py-1 font-display uppercase leading-none tracking-wider text-stamp;
+  box-shadow: inset 0 0 0 2px rgba(192, 57, 43, 0.25);
+  mix-blend-mode: multiply;
+  filter: url(#stamp-rough);
+}
+
+}
+
+/* ---------- Kalender (react-day-picker) im Ticket-Stil ---------- */
+.rdp-root {
+  --rdp-accent-color: var(--color-stamp);
+  --rdp-accent-background-color: #f1d9d4;
+  --rdp-range_middle-background-color: #f1d9d4;
+  --rdp-range_middle-color: var(--color-ink);
+  --rdp-range_start-date-background-color: var(--color-stamp);
+  --rdp-range_end-date-background-color: var(--color-stamp);
+  --rdp-range_start-color: #fff;
+  --rdp-range_end-color: #fff;
+  --rdp-today-color: var(--color-pitch);
+  --rdp-day-height: 42px;
+  --rdp-day-width: 42px;
+  --rdp-day_button-height: 40px;
+  --rdp-day_button-width: 40px;
+  --rdp-selected-border: 2px solid var(--color-stamp);
+  font-family: var(--font-sans);
+  margin: 0 auto;
+}
+.rdp-caption_label,
+.rdp-dropdowns {
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  letter-spacing: 0.04em;
+}
+.rdp-weekday {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-transform: uppercase;
+  color: var(--color-ink-faint);
+}
+.rdp-chevron {
+  fill: var(--color-ink);
+}
+.rdp-dropdown {
+  font-family: var(--font-sans);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }
