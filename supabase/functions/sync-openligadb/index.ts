@@ -1,6 +1,6 @@
 // Nächtlicher Import der laufenden Saison aus OpenLigaDB (kostenlos, community-gepflegt).
 //   POST            → aktuelle Saison für alle sync_competitions mit openligadb_shortcut
-//   POST ?season=…  → bestimmte Saison (Startjahr, z.B. 2026 für 2026/27)
+//   POST ?season=…  → bestimmte Saison (Startjahr, z.B. 2010 für 2010/11), Kürzel aus oldb_seasons
 // Aufruf über `select public.invoke_import('<name>', '?param=…')` (Geheimnis liegt im Vault).
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
@@ -44,9 +44,15 @@ Deno.serve(async (req) => {
 
   try {
     const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
-    const { data: comps, error: compErr } = await db.from('sync_competitions')
-      .select('*').eq('enabled', true).not('openligadb_shortcut', 'is', null)
+    // Kürzel je Saison aus oldb_seasons (historisch geprüft); sonst Standard-Kürzel der aktuellen Saison
+    const { data: allComps, error: compErr } = await db.from('sync_competitions').select('*').eq('enabled', true)
     if (compErr) throw compErr
+    const { data: seasonRows, error: seasonErr } = await db.from('oldb_seasons').select('api_league_id, shortcut').eq('season', season)
+    if (seasonErr) throw seasonErr
+    const bySeason = new Map((seasonRows ?? []).map((r) => [r.api_league_id as number, r.shortcut as string]))
+    const comps = (allComps ?? [])
+      .map((c) => ({ ...c, openligadb_shortcut: bySeason.get(c.api_league_id) ?? (season === seasonFor(new Date()) ? c.openligadb_shortcut : null) }))
+      .filter((c) => c.openligadb_shortcut)
 
     // Heim-Grounds bekannter Vereine (aus API-Football-Daten) für den Stadion-Fallback
     const { data: homes, error: homeErr } = await db.from('club_home_grounds').select('home_name, ground_id').range(0, 9999)
@@ -67,7 +73,7 @@ Deno.serve(async (req) => {
     }
 
     const summary: Record<string, string | number> = {}
-    for (const c of comps ?? []) {
+    for (const c of comps) {
       const res = await fetch(`${API}/getmatchdata/${c.openligadb_shortcut}/${season}`)
       if (!res.ok) { summary[c.name] = `OpenLigaDB ${res.status}`; continue }
       const matches = (await res.json()) as OldbMatch[]
@@ -101,7 +107,10 @@ Deno.serve(async (req) => {
       let withGround = 0
       const rows = matches.map((m) => {
         const score = finalScore(m)
-        const ground = homeGroundFor(m.team1.teamName) ?? (m.location ? locGround.get(m.location.locationID) ?? null : null)
+        const inferred = homeGroundFor(m.team1.teamName)
+        const sourced = m.location ? locGround.get(m.location.locationID) ?? null : null
+        // Bei alten Saisons ist das heutige Heimstadion nur eine Vermutung → markieren
+        const ground = inferred ?? sourced
         if (ground) withGround++
         return {
           oldb_id: m.matchID,
@@ -113,6 +122,7 @@ Deno.serve(async (req) => {
           home_goals: m.matchIsFinished && score ? score.pointsTeam1 : null,
           away_goals: m.matchIsFinished && score ? score.pointsTeam2 : null,
           ground_id: ground,
+          ground_inferred: ground !== null && ground === inferred && season < seasonFor(new Date()),
           competition_id: comp?.id ?? null,
           source: 'api',
         }
