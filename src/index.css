@@ -1,0 +1,23 @@
+@import "tailwindcss";
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-neutral-950 text-neutral-100 antialiased;
+}
+
+.input {
+  @apply w-full rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-base outline-none focus:border-green-600;
+}
+
+.btn {
+  @apply rounded-lg bg-green-700 px-4 py-2 font-semibold text-white active:bg-green-800 disabled:opacity-50;
+}
+
+.card {
+  @apply rounded-xl border border-neutral-800 bg-neutral-900 p-3;
+}
